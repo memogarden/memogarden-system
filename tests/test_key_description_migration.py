@@ -36,7 +36,7 @@ def test_fresh_seed_carries_description():
         conn.close()
         os.environ.pop("MEMOGARDEN_DATA_DIR", None)
     assert "description" in cols
-    assert version == EXPECTED_SCHEMA_VERSION == "20261130"
+    assert version == EXPECTED_SCHEMA_VERSION == "20261201"
 
 
 def test_migration_converges_existing_db():

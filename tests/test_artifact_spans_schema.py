@@ -87,3 +87,35 @@ def test_span_rows_round_trip(tmp_path):
         ("core_a", "deadbeef"),
     ).fetchone()
     assert row == ("A sentence.", 42, 53)
+
+
+def test_same_fragment_spans_at_multiple_positions(tmp_path):
+    """§15.4 (20261201 correction): identical text is ONE content-addressed
+    fragment row occurring at many ords — the membership PK must not collapse
+    repeat occurrences (the 20261130 key silently dropped all but the first;
+    found by the CSS20.pdf backfill: 393 `<!-- image -->` memberships lost)."""
+    from system.schemas import get_sql_schema
+
+    db = sqlite3.connect(str(tmp_path / "repeat.db"))
+    db.executescript(get_sql_schema("core"))
+
+    db.execute(
+        "INSERT INTO artifact_fragment (artifact_uuid, fragment_id, content, block_hash,"
+        " block_type, start_char, end_char) VALUES (?,?,?,?,?,?,?)",
+        ("core_a", "^9ek", "<!-- image -->", "bh0", "html", 0, 14),
+    )
+    for ord_, start in ((0, 44), (1, 2158), (2, 2174)):
+        db.execute(
+            "INSERT INTO artifact_span_set (artifact_uuid, content_version, fragment_id,"
+            " ord, abs_start, abs_end) VALUES (?,?,?,?,?,?)",
+            ("core_a", "09adf348", "^9ek", ord_, start, start + 14),
+        )
+    db.commit()
+
+    rows = db.execute(
+        "SELECT ord, abs_start FROM artifact_span_set"
+        " WHERE artifact_uuid = ? AND content_version = ? AND fragment_id = ?"
+        " ORDER BY ord",
+        ("core_a", "09adf348", "^9ek"),
+    ).fetchall()
+    assert rows == [(0, 44), (1, 2158), (2, 2174)]
