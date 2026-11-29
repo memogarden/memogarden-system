@@ -279,8 +279,8 @@ class TestConsistencyCheck:
         assert coordinator._find_hash_integrity_violations() == []
         assert coordinator.check_consistency() == SystemStatus.NORMAL
 
-    def test_entity_exists_in_core(self, temp_databases):
-        """_entity_exists_in_core correctly finds entities."""
+    def test_live_prefixed_delta_not_orphaned(self, temp_databases):
+        """A delta whose entity_id carries the core_ prefix resolves against the live entity set."""
         soil_path, core_path = temp_databases
 
         coordinator = TransactionCoordinator(
@@ -301,11 +301,25 @@ class TestConsistencyCheck:
             elif 'MEMOGARDEN_CORE_DB' in os.environ:
                 del os.environ['MEMOGARDEN_CORE_DB']
 
-        # Entity should exist
-        assert coordinator._entity_exists_in_core(entity_uuid) is True
+        # A delta pointing at the LIVE entity via a prefixed id: not orphaned.
+        # (Guards the set-scan's strip_prefix semantics: the Core uuid set is
+        # unprefixed, delta entity_id may carry core_.)
+        with get_soil(soil_path) as soil:
+            from system.soil.fact import Fact
 
-        # Non-existent entity should not exist
-        assert coordinator._entity_exists_in_core("core_foo") is False
+            delta = Fact(
+                uuid="soil_test_prefixed_live",
+                _type="EntityDelta",
+                realized_at="2026-11-30T12:00:00Z",
+                canonical_at="2026-11-30T12:00:00Z",
+                data={
+                    "entity_id": f"core_{entity_uuid}",
+                    "changes": {"amount": 100},
+                }
+            )
+            soil.create_fact(delta)
+
+        assert coordinator._find_orphaned_deltas() == []
 
     def test_orphaned_delta_detection(self, temp_databases):
         """Detect EntityDelta with no matching entity."""

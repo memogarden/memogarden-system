@@ -135,10 +135,18 @@ class TransactionCoordinator:
         - Core fails to commit (Entity not updated)
         - Process killed between commits
 
+        The check is SET-BASED because it runs on the worker boot path:
+        one Core query loads the live entity-uuid set, then each Soil
+        delta is checked against it in memory. The historical per-delta
+        sqlite3.connect() loop made boot time grow linearly with delta
+        volume (2026-11-30: ~22.8k deltas ≈ 12-25s, past the gunicorn
+        worker timeout under memory pressure — boot-loop outage rCA).
+
         Returns:
             List of orphaned delta dictionaries with uuid, realized_at, entity_id
         """
         from .soil.database import get_soil
+        from utils import uid
 
         orphans = []
 
@@ -148,6 +156,15 @@ class TransactionCoordinator:
             # This is infrastructure code that operates at the connection level
             # TODO: Consider adding public Soil.get_items_by_type() method to avoid private access
             conn = soil._get_connection()
+
+            # One pass over Core: the live entity uuid set (uuids stored
+            # unprefixed; delta entity_id may carry a core_ prefix).
+            with sqlite3.connect(str(self.core_db_path)) as core_conn:
+                core_conn.row_factory = sqlite3.Row
+                live_ids = {
+                    row["uuid"] for row in core_conn.execute("SELECT uuid FROM entity")
+                }
+
             cursor = conn.execute(
                 """SELECT uuid, realized_at, data
                    FROM item
@@ -160,8 +177,8 @@ class TransactionCoordinator:
                 entity_id = data.get("entity_id")
 
                 if entity_id:
-                    # Check if entity exists in Core
-                    if not self._entity_exists_in_core(entity_id):
+                    # Check membership in the live entity set
+                    if uid.strip_prefix(entity_id) not in live_ids:
                         orphans.append({
                             "uuid": row["uuid"],
                             "realized_at": row["realized_at"],
@@ -169,27 +186,6 @@ class TransactionCoordinator:
                         })
 
         return orphans
-
-    def _entity_exists_in_core(self, entity_id: str) -> bool:
-        """Check if entity exists in Core database.
-
-        Args:
-            entity_id: Entity UUID (with or without core_ prefix)
-
-        Returns:
-            True if entity exists, False otherwise
-        """
-        # Strip prefix (entities stored without prefix)
-        from utils import uid
-        entity_id = uid.strip_prefix(entity_id)
-
-        with sqlite3.connect(str(self.core_db_path)) as conn:
-            conn.row_factory = sqlite3.Row
-            cursor = conn.execute(
-                "SELECT 1 FROM entity WHERE uuid = ?",
-                (entity_id,)
-            )
-            return cursor.fetchone() is not None
 
     def _find_hash_integrity_violations(self) -> list[dict]:
         """
