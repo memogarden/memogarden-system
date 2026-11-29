@@ -7,7 +7,7 @@ from dataclasses import dataclass
 class SystemRelation:
     """System relation (immutable structural fact)."""
     uuid: str
-    kind: str  # 'triggers' | 'cites' | 'derives_from' | 'contains' | 'replies_to' | 'continues' | 'supersedes' | 'result_of'
+    kind: str  # 'triggers' | 'cites' | 'derives_from' | 'contains' | 'contained_by' | 'replies_to' | 'continues' | 'supersedes' | 'result_of'  # noqa: E501 — free-form string; vocabulary is convention (contained_by used canonically since RFC-012 §4.9, formalized 2026-11-29)
     source: str  # UUID of source
     source_type: str  # 'item' | 'entity'
     target: str  # UUID of target
