@@ -155,7 +155,7 @@ class TestFamily:
 
     def test_children_and_parents_by_direction(self, soil):
         parent = _fact(soil)
-        child = _fact(soil, _type="Attachment", data={"filename": "a.pdf"})
+        child = _fact(soil, _type="File", data={"filename": "a.pdf"})
         _rel(soil, "contained_by", child.uuid, parent.uuid)
         fam_parent = family(soil, parent.uuid)
         assert fam_parent["children"] == [{"uuid": child.uuid, "kind": "contained_by"}]
@@ -174,11 +174,11 @@ class TestFamily:
             [{"uuid": parent.uuid, "kind": "replies_to"}]
 
     def test_parent_pin_resolves_across_parent_chain(self, soil):
-        # Attachment captured against email v1; email later amended to v2.
+        # File (ex-Attachment) captured against email v1; email later amended to v2.
         # The relation row STAYS on v1 (capture-time pinning) but family()
         # must resolve it onto the live v2 from either version's viewpoint.
         v1 = _fact(soil)
-        child = _fact(soil, _type="Attachment", data={"filename": "a.pdf"})
+        child = _fact(soil, _type="File", data={"filename": "a.pdf"})
         _rel(soil, "contained_by", child.uuid, v1.uuid)
         v2 = amend_fact(soil, v1.uuid, data=v1.data, metadata={"scopes": ["s"]})
         assert family(soil, v2.uuid)["children"] == \
@@ -190,7 +190,7 @@ class TestFamily:
 
     def test_child_amend_collapses_to_live_child(self, soil):
         parent = _fact(soil)
-        c1 = _fact(soil, _type="Attachment", data={"filename": "a.pdf"})
+        c1 = _fact(soil, _type="File", data={"filename": "a.pdf"})
         _rel(soil, "contained_by", c1.uuid, parent.uuid)
         c2 = amend_fact(soil, c1.uuid, data=c1.data, metadata={"scopes": ["s"]})
         assert family(soil, parent.uuid)["children"] == \
@@ -200,7 +200,7 @@ class TestFamily:
         # The same child linked to TWO versions of the parent (e.g. a
         # re-link after amend) must render once per (uuid, kind).
         v1 = _fact(soil)
-        child = _fact(soil, _type="Attachment", data={"filename": "a.pdf"})
+        child = _fact(soil, _type="File", data={"filename": "a.pdf"})
         _rel(soil, "contained_by", child.uuid, v1.uuid)
         v2 = amend_fact(soil, v1.uuid, data=v1.data, metadata={})
         _rel(soil, "contained_by", child.uuid, v2.uuid)
@@ -208,14 +208,14 @@ class TestFamily:
             [{"uuid": child.uuid, "kind": "contained_by"}]
 
     def test_entity_endpoint_passes_through(self, soil):
-        child = _fact(soil, _type="Attachment", data={"filename": "a.pdf"})
+        child = _fact(soil, _type="File", data={"filename": "a.pdf"})
         _rel(soil, "contained_by", child.uuid, "core_abc", target_type="entity")
         assert family(soil, child.uuid)["parents"] == \
             [{"uuid": "core_abc", "kind": "contained_by"}]
 
     def test_stable_under_child_re_amend(self, soil):
         parent = _fact(soil)
-        c1 = _fact(soil, _type="Attachment", data={"filename": "a.pdf"})
+        c1 = _fact(soil, _type="File", data={"filename": "a.pdf"})
         _rel(soil, "contained_by", c1.uuid, parent.uuid)
         c2 = amend_fact(soil, c1.uuid, data=c1.data, metadata={"scopes": ["s1"]})
         c3 = amend_fact(soil, c2.uuid, data=c2.data, metadata={"scopes": ["s2"]})
@@ -369,7 +369,7 @@ class TestFamilyFromLiveUuid:
 
     def test_live_uuid_finds_capture_time_pinned_children(self, soil):
         v1 = _fact(soil)
-        child = _fact(soil, _type="Attachment", data={"filename": "a.pdf"})
+        child = _fact(soil, _type="File", data={"filename": "a.pdf"})
         _rel(soil, "contained_by", child.uuid, v1.uuid)
         v2 = amend_fact(soil, v1.uuid, data=v1.data, metadata={"scopes": ["s"]})
         v3 = amend_fact(soil, v2.uuid, data=v2.data, metadata={"scopes": ["s2"]})

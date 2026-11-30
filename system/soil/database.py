@@ -1001,7 +1001,10 @@ def get_soil(db_path: str | Path | None = None, init: bool = False) -> Soil:
 
 
 def create_email_item(**kwargs) -> Fact:
-    """Create an Email Fact from keyword arguments.
+    """Create a Fact from keyword arguments (generic builder; docling's
+    document ingest passes ``_type="File"`` — the fact type renamed from
+    "Attachment" 2026-11-30). Historic name kept: docling calls it for
+    emails too.
 
     Accepts structured dict with _type, data, metadata.
     Example:
