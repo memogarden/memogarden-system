@@ -44,6 +44,7 @@ CONNECTION LIFECYCLE (Session 6.5 Refactor):
 
 import logging
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -86,6 +87,7 @@ class Core:
         """
         self._conn = connection
         self._in_context = False  # Track if we're inside a context manager
+        self._write_txn_depth = 0
         self._entity_ops = None
         self._transaction_ops = None
         self._recurrence_ops = None
@@ -222,6 +224,49 @@ class Core:
                 "Use: with get_core() as core: ..."
             )
         return self._conn
+
+    @contextmanager
+    def write_txn(self):
+        """BEGIN IMMEDIATE write transaction (mirrors Soil.write_txn).
+
+        Acquires the SQLite write lock up front via BEGIN IMMEDIATE so
+        read-then-write sequences honor busy_timeout and operate on a
+        consistent snapshot for the transaction's duration instead of
+        failing immediately on deferred read-to-write snapshot upgrades.
+
+        Commits on clean exit, rolls back on exception. Re-entrant: nested
+        write_txn() calls (or calls inside an already-open transaction) use
+        SQLite SAVEPOINTs so the outer transaction retains atomic control.
+        Safe inside a plain Core context: the outer __exit__ commit of an
+        already-committed transaction is a no-op.
+        """
+        conn = self._get_conn()
+        if self._write_txn_depth > 0 or conn.in_transaction:
+            sp_name = f"mg_core_sp_{self._write_txn_depth}"
+            conn.execute(f"SAVEPOINT {sp_name}")
+            self._write_txn_depth += 1
+            try:
+                yield conn
+            except BaseException:
+                conn.execute(f"ROLLBACK TO SAVEPOINT {sp_name}")
+                conn.execute(f"RELEASE SAVEPOINT {sp_name}")
+                raise
+            else:
+                conn.execute(f"RELEASE SAVEPOINT {sp_name}")
+            finally:
+                self._write_txn_depth -= 1
+        else:
+            conn.execute("BEGIN IMMEDIATE")
+            self._write_txn_depth += 1
+            try:
+                yield conn
+            except BaseException:
+                conn.rollback()
+                raise
+            else:
+                conn.commit()
+            finally:
+                self._write_txn_depth -= 1
 
     def __enter__(self) -> "Core":
         """Enter context manager for transaction.
