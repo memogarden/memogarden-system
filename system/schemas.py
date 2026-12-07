@@ -2,8 +2,10 @@
 
 This module provides runtime access to SQL schemas and JSON type schemas
 for both Soil and Core layers. Since 2026-11-19 the JSON+SQL schemas are
-served from the memogarden/memogarden submodule mount (pinned to schema
-release tags); the package keeps no local copies.
+versioned independently of the package; since 2026-12-08 they are served
+from the memogarden/schemas submodule mount (edited in the root
+workspace's schemas/ dir, mirrored via git subtree, pinned to the
+schemas repo's main); the package keeps no local copies.
 
 RFC-004 v2 Invariants:
 - INV-PKG-004: Try importlib.resources first (bundled package)
@@ -47,10 +49,12 @@ VALID_LAYERS = {"soil", "core"}
 VALID_CATEGORIES = {"facts", "entities"}
 
 # Schema file paths (relative to package root). Since 2026-11-19 the
-# schemas live in the memogarden/memogarden repo, mounted as a git
-# submodule at system/schemas/memogarden and pinned to schema-release
-# tags (schemas-v1 was the first) — single source of truth, versioned
-# independently of the package. The package keeps NO local copies.
+# schemas are versioned independently of the package; since 2026-12-08
+# they live in the dedicated memogarden/schemas repo (edited in the root
+# workspace's schemas/ dir and mirrored to it via `git subtree push
+# --prefix=schemas`), mounted as a git submodule at
+# system/schemas/memogarden and pinned to the schemas repo's main
+# (tags optional). The package keeps NO local copies.
 # (RFC-004 INV-PKG-004/005 still hold: the mount is bundled via the
 # pyproject include globs; the file fallback reads it from disk.)
 SQL_SCHEMA_PATHS = {
