@@ -2,8 +2,10 @@
 
 This module provides runtime access to SQL schemas and JSON type schemas
 for both Soil and Core layers. Since 2026-11-19 the JSON+SQL schemas are
-served from the memogarden/memogarden submodule mount (pinned to schema
-release tags); the package keeps no local copies.
+versioned independently of the package; since 2026-12-08 they are served
+from the memogarden/schemas submodule mount (edited in the root
+workspace's schemas/ dir, mirrored via git subtree, pinned to the
+schemas repo's main); the package keeps no local copies.
 
 RFC-004 v2 Invariants:
 - INV-PKG-004: Try importlib.resources first (bundled package)
@@ -47,20 +49,22 @@ VALID_LAYERS = {"soil", "core"}
 VALID_CATEGORIES = {"facts", "entities"}
 
 # Schema file paths (relative to package root). Since 2026-11-19 the
-# schemas live in the memogarden/memogarden repo, mounted as a git
-# submodule at system/schemas/memogarden and pinned to schema-release
-# tags (schemas-v1 was the first) — single source of truth, versioned
-# independently of the package. The package keeps NO local copies.
+# schemas are versioned independently of the package; since 2026-12-08
+# they live in the dedicated memogarden/schemas repo (edited in the root
+# workspace's schemas/ dir and mirrored to it via `git subtree push
+# --prefix=schemas`), mounted as a git submodule at
+# system/schemas/memogarden and pinned to the schemas repo's main
+# (tags optional). The package keeps NO local copies.
 # (RFC-004 INV-PKG-004/005 still hold: the mount is bundled via the
 # pyproject include globs; the file fallback reads it from disk.)
 SQL_SCHEMA_PATHS = {
-    "soil": "system/schemas/memogarden/schemas/sql/soil.sql",
-    "core": "system/schemas/memogarden/schemas/sql/core.sql",
+    "soil": "system/schemas/memogarden/sql/soil.sql",
+    "core": "system/schemas/memogarden/sql/core.sql",
 }
 
 TYPE_SCHEMA_DIR = {
-    "facts": "system/schemas/memogarden/schemas/types/facts",
-    "entities": "system/schemas/memogarden/schemas/types/entities",
+    "facts": "system/schemas/memogarden/types/facts",
+    "entities": "system/schemas/memogarden/types/entities",
 }
 
 
@@ -104,8 +108,13 @@ def get_sql_schema(layer: str) -> str:
 
     # Fall back to file reading (development mode): the submodule mount
     # first (the single source since 2026-11-19), then the legacy package
-    # and dev-workspace locations.
+    # and dev-workspace locations. The mount is the dedicated schemas
+    # repo since 2026-12-08 — its content sits at the repo root (sql/,
+    # types/). The old nested-schemas/ entry is kept as a legacy fallback
+    # for checkouts whose submodule materialization still sits at a
+    # pre-repoint pin; drop it once all mounts are rematerialized.
     file_locations = [
+        Path(__file__).parent / "schemas" / "memogarden" / "sql" / f"{layer}.sql",
         Path(__file__).parent / "schemas" / "memogarden" / "schemas" / "sql" / f"{layer}.sql",
         Path(__file__).parent / "schemas" / "sql" / f"{layer}.sql",
         Path(__file__).parent.parent.parent / "schemas" / "sql" / f"{layer}.sql",
@@ -169,8 +178,11 @@ def get_type_schema(category: str, type_name: str) -> dict:
             # Fall through to file reading
             pass
 
-    # Fall back to file reading (development mode)
+    # Fall back to file reading (development mode): mount root layout
+    # first, then the legacy nested-schemas/ mount layout, then the
+    # legacy package and dev-workspace locations.
     file_locations = [
+        Path(__file__).parent / "schemas" / "memogarden" / "types" / category / schema_filename,
         Path(__file__).parent / "schemas" / "memogarden" / "schemas" / "types" / category / schema_filename,
         Path(__file__).parent / "schemas" / "types" / category / schema_filename,
         Path(__file__).parent.parent.parent / "schemas" / "types" / category / schema_filename,
@@ -236,8 +248,11 @@ def list_type_schemas(category: str) -> list[str]:
             # Fall through to file reading
             pass
 
-    # Fall back to file reading (development mode)
+    # Fall back to file reading (development mode): mount root layout
+    # first, then the legacy nested-schemas/ mount layout, then the
+    # legacy package locations.
     file_locations = [
+        Path(__file__).parent / "schemas" / "memogarden" / "types" / category,
         Path(__file__).parent / "schemas" / "memogarden" / "schemas" / "types" / category,
         Path(__file__).parent / "schemas" / "types" / category,
         Path(__file__).parent.parent / "schemas" / "types" / category,
