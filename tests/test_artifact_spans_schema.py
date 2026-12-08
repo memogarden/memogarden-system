@@ -43,9 +43,12 @@ def test_migration_converges_from_20261129(tmp_path):
     db = sqlite3.connect(str(tmp_path / "old.db"))
     db.executescript(get_sql_schema("core"))
     # simulate the pre-20261130 state: stamp back, strip the new tables
+    # (and the post-20261130 refs.billy index — a real 20261129 database
+    # never carried it; the chain walk re-creates it)
     db.execute("UPDATE _schema_metadata SET value = '20261129' WHERE key = 'version'")
     for table in SPAN_TABLES:
         db.execute(f"DROP TABLE IF EXISTS {table}")
+    db.execute("DROP INDEX IF EXISTS idx_entity_refs_billy")
     db.commit()
 
     _run_migrations(db)
