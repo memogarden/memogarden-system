@@ -142,18 +142,14 @@ def test_null_and_absent_refs_stay_outside(tmp_path):
     ]
 
 
-def test_migration_converges_from_previous_version(tmp_path):
-    """An existing previous-version database (no refs.billy index) gains
-    it via the chain walk and seeds at EXPECTED."""
+def _open_migrated_db(tmp_path, filename: str) -> sqlite3.Connection:
+    """Create a DB migrated via the previous -> EXPECTED chain walk so
+    tests exercise migrate_20261201_to_20261208.sql directly."""
     from system.schemas import get_sql_schema
 
     previous = SCHEMA_VERSION_CHAIN[-2]
-    assert SCHEMA_VERSION_CHAIN[-1] == EXPECTED_SCHEMA_VERSION
-
-    db = sqlite3.connect(str(tmp_path / "old.db"))
+    db = sqlite3.connect(str(tmp_path / filename))
     db.executescript(get_sql_schema("core"))
-    # simulate the pre-20261208 state: stamp back, strip what the
-    # migration adds (a partial unique INDEX, not a column)
     db.execute(
         "UPDATE _schema_metadata SET value = ? WHERE key = 'version'",
         (previous,),
@@ -163,9 +159,84 @@ def test_migration_converges_from_previous_version(tmp_path):
     assert _index_sql(db) is None
 
     _run_migrations(db)
+    return db
+
+
+def test_migration_converges_from_previous_version(tmp_path):
+    """An existing previous-version database (no refs.billy index) gains
+    the live-Transaction-scoped index via the chain walk and seeds at EXPECTED."""
+    assert SCHEMA_VERSION_CHAIN[-1] == EXPECTED_SCHEMA_VERSION
+
+    db = _open_migrated_db(tmp_path, "old.db")
 
     assert _schema_version(db) == EXPECTED_SCHEMA_VERSION
-    assert _index_sql(db) is not None
+    sql = _index_sql(db)
+    assert sql is not None
+    assert "type = 'Transaction'" in sql
+    assert "superseded_by IS NULL" in sql
+    assert "'$.refs.billy'" in sql
+
+
+def test_superseded_transaction_does_not_block_live_transaction(tmp_path):
+    """A superseded Transaction with a given refs.billy leaves the partial
+    unique index, so a live Transaction can claim the same refs.billy while
+    a second live Transaction is still rejected."""
+    db = _open_migrated_db(tmp_path, "superseded.db")
+
+    billy_uid = "323e4567-e89b-42d3-a456-426614174002"
+    _insert_entity(db, "core_tombstone", "Transaction", {"amount": 0.0})
+    _insert_entity(
+        db, "core_old", "Transaction", {"refs": {"billy": billy_uid}}
+    )
+    db.execute(
+        "UPDATE entity SET superseded_by = 'core_tombstone',"
+        " superseded_at = '2026-12-08T01:00:00Z' WHERE uuid = 'core_old'"
+    )
+    db.commit()
+
+    # Live Transaction with the same refs.billy succeeds.
+    _insert_entity(
+        db, "core_live", "Transaction", {"refs": {"billy": billy_uid}}
+    )
+    db.commit()
+
+    rows = db.execute(
+        "SELECT uuid, superseded_by FROM entity"
+        " WHERE json_extract(data, '$.refs.billy') = ? ORDER BY uuid",
+        (billy_uid,),
+    ).fetchall()
+    assert rows == [("core_live", None), ("core_old", "core_tombstone")]
+
+    # A second live Transaction claiming the same refs.billy is still rejected.
+    try:
+        _insert_entity(
+            db, "core_dup", "Transaction", {"refs": {"billy": billy_uid}}
+        )
+        db.commit()
+    except sqlite3.IntegrityError:
+        pass
+    else:
+        raise AssertionError("second live Transaction with same refs.billy was accepted")
+
+
+def test_non_transaction_malformed_json_update_short_circuits(tmp_path):
+    """Updating a non-Transaction entity (Event) with malformed JSON
+    succeeds without triggering idx_entity_refs_billy's json_extract —
+    regression test for the type = 'Transaction' short-circuit predicate."""
+    db = _open_migrated_db(tmp_path, "short_circuit.db")
+
+    _insert_entity(db, "core_event", "Event", {"title": "Dentist"})
+    db.commit()
+
+    db.execute(
+        "UPDATE entity SET data = '{not valid json' WHERE uuid = 'core_event'"
+    )
+    db.commit()
+
+    row = db.execute(
+        "SELECT data FROM entity WHERE uuid = 'core_event'"
+    ).fetchone()
+    assert row == ("{not valid json",)
 
 
 def test_migration_preserves_existing_rows(tmp_path):
