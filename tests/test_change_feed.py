@@ -376,6 +376,9 @@ class TestMigrationTo20261124:
         # Also drops the post-20261124 additive columns (the 20261128 tagging
         # columns and the 20261129 description) — a real pre-20261128
         # database never carried them, and the chain walk re-adds them.
+        # The 20261208 refs.billy index is likewise post-20261121 — dropped
+        # so the fixture stays a faithful old database; the chain walk
+        # re-creates it.
         db.executescript(get_sql_schema("core"))
         db.execute(
             "UPDATE _schema_metadata SET value = '20261121' WHERE key = 'version'"
@@ -389,6 +392,7 @@ class TestMigrationTo20261124:
             DROP TRIGGER IF EXISTS userrel_change_update;
             DROP TRIGGER IF EXISTS userrel_change_delete;
             DROP TABLE IF EXISTS change_log;
+            DROP INDEX IF EXISTS idx_entity_refs_billy;
             ALTER TABLE provider_runs DROP COLUMN triggered_by_key;
             ALTER TABLE provider_runs DROP COLUMN external_app_id;
             ALTER TABLE api_keys DROP COLUMN description;

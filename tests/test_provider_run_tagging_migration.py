@@ -41,8 +41,9 @@ def test_migration_converges_existing_db(monkeypatch):
         conn = sqlite3.connect(f"{tmpdir}/core.db")
         conn.execute("UPDATE _schema_metadata SET value='20261124'")
         # strip everything the chain walk re-adds: the 20261128 tagging
-        # columns and the 20261129 description — a real 20261124 DB
-        # never carried any of them
+        # columns, the 20261129 description, and the 20261208 refs.billy
+        # index — a real 20261124 DB never carried any of them
+        conn.execute("DROP INDEX IF EXISTS idx_entity_refs_billy")
         conn.execute("ALTER TABLE provider_runs DROP COLUMN triggered_by_key")
         conn.execute("ALTER TABLE provider_runs DROP COLUMN external_app_id")
         conn.execute("ALTER TABLE api_keys DROP COLUMN description")
