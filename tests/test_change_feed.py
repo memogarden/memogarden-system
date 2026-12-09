@@ -396,6 +396,7 @@ class TestMigrationTo20261124:
             ALTER TABLE provider_runs DROP COLUMN triggered_by_key;
             ALTER TABLE provider_runs DROP COLUMN external_app_id;
             ALTER TABLE api_keys DROP COLUMN description;
+            ALTER TABLE providers DROP COLUMN transport;
             """
         )
         db.commit()

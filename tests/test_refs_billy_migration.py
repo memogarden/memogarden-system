@@ -144,7 +144,10 @@ def test_null_and_absent_refs_stay_outside(tmp_path):
 
 def _open_migrated_db(tmp_path, filename: str) -> sqlite3.Connection:
     """Create a DB migrated via the previous -> EXPECTED chain walk so
-    tests exercise migrate_20261201_to_20261208.sql directly."""
+    tests exercise the newest migration directly. The fixture is
+    EXPECTED-relative (checklist rule 6): stamp SCHEMA_VERSION_CHAIN[-2],
+    strip only what a real `previous` database never carried (each
+    additive object postdating it — the walk re-adds everything), walk."""
     from system.schemas import get_sql_schema
 
     previous = SCHEMA_VERSION_CHAIN[-2]
@@ -154,17 +157,20 @@ def _open_migrated_db(tmp_path, filename: str) -> sqlite3.Connection:
         "UPDATE _schema_metadata SET value = ? WHERE key = 'version'",
         (previous,),
     )
-    db.execute(f"DROP INDEX IF EXISTS {INDEX_NAME}")
+    if previous < "20261208":  # idx_entity_refs_billy born 20261208
+        db.execute(f"DROP INDEX IF EXISTS {INDEX_NAME}")
+    if previous < "20261210":  # providers.transport born 20261210
+        db.execute("ALTER TABLE providers DROP COLUMN transport")
     db.commit()
-    assert _index_sql(db) is None
 
     _run_migrations(db)
     return db
 
 
 def test_migration_converges_from_previous_version(tmp_path):
-    """An existing previous-version database (no refs.billy index) gains
-    the live-Transaction-scoped index via the chain walk and seeds at EXPECTED."""
+    """An existing previous-version database seeds at EXPECTED after the
+    chain walk, carrying the live-Transaction-scoped index (created on
+    the walk when `previous` predates the index's 20261208 birth)."""
     assert SCHEMA_VERSION_CHAIN[-1] == EXPECTED_SCHEMA_VERSION
 
     db = _open_migrated_db(tmp_path, "old.db")
@@ -255,7 +261,10 @@ def test_migration_preserves_existing_rows(tmp_path):
         "UPDATE _schema_metadata SET value = ? WHERE key = 'version'",
         (previous,),
     )
-    db.execute(f"DROP INDEX IF EXISTS {INDEX_NAME}")
+    if previous < "20261208":  # idx_entity_refs_billy born 20261208
+        db.execute(f"DROP INDEX IF EXISTS {INDEX_NAME}")
+    if previous < "20261210":  # providers.transport born 20261210
+        db.execute("ALTER TABLE providers DROP COLUMN transport")
     db.commit()
 
     _run_migrations(db)

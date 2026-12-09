@@ -242,8 +242,9 @@ def test_agent_entity_type_schema_loads():
     assert set(required) == {"label", "owner"}
 
 
-def test_expected_version_is_20261208():
-    """Guard against accidental version regression (20261208 = transaction
-    refs.billy partial unique index). 20261201 = artifact span_set
+def test_expected_version_is_20261210():
+    """Guard against accidental version regression (20261210 = providers
+    transport column for remote push providers). 20261208 = transaction
+    refs.billy partial unique index; 20261201 = artifact span_set
     positions; 20261129 = api_keys.description (api#105)."""
-    assert EXPECTED_SCHEMA_VERSION == "20261208"
+    assert EXPECTED_SCHEMA_VERSION == "20261210"

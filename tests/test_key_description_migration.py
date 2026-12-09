@@ -31,15 +31,17 @@ def test_fresh_seed_carries_description(monkeypatch):
     ).fetchone()[0]
     conn.close()
     assert "description" in cols
-    assert version == EXPECTED_SCHEMA_VERSION == "20261208"
+    assert version == EXPECTED_SCHEMA_VERSION == "20261210"
 
 
 def test_migration_converges_existing_db(monkeypatch):
     conn, tmpdir = _fresh(monkeypatch)
     conn.execute("UPDATE _schema_metadata SET value='20261128'")
     # a real 20261128 database also predates the 20261208 refs.billy index
+    # and the 20261210 providers.transport column
     conn.execute("DROP INDEX IF EXISTS idx_entity_refs_billy")
     conn.execute("ALTER TABLE api_keys DROP COLUMN description")
+    conn.execute("ALTER TABLE providers DROP COLUMN transport")
     conn.commit()
     conn.close()
 
