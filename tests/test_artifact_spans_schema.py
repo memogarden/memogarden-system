@@ -49,6 +49,9 @@ def test_migration_converges_from_20261129(tmp_path):
     for table in SPAN_TABLES:
         db.execute(f"DROP TABLE IF EXISTS {table}")
     db.execute("DROP INDEX IF EXISTS idx_entity_refs_billy")
+    # the 20261210 transport column is likewise post-20261129 — a real
+    # 20261129 database never carried it; the chain walk re-adds it
+    db.execute("ALTER TABLE providers DROP COLUMN transport")
     db.commit()
 
     _run_migrations(db)
