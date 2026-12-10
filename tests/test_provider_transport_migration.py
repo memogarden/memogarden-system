@@ -35,7 +35,7 @@ def test_fresh_seed_carries_transport(fresh_conn):
         "SELECT value FROM _schema_metadata WHERE key='version'"
     ).fetchone()[0]
     assert "transport" in cols
-    assert version == EXPECTED_SCHEMA_VERSION == "20261210"
+    assert version == EXPECTED_SCHEMA_VERSION == "20261211"
 
 
 def test_registration_default_is_local(fresh_conn):
@@ -65,7 +65,10 @@ def test_migration_converges_from_previous_version(monkeypatch):
             (previous,),
         )
         # strip what the walk re-adds — a real previous-version DB predates it
-        conn.execute("ALTER TABLE providers DROP COLUMN transport")
+        # (EXPECTED-relative: once `previous` IS 20261210 the transport column
+        # is pre-existing state, and the walk no longer re-adds it)
+        if previous < "20261210":  # providers.transport born 20261210
+            conn.execute("ALTER TABLE providers DROP COLUMN transport")
         # and seed a pre-migration provider row to prove the default applies
         conn.execute(
             "INSERT INTO providers (name, module, class, registered_at) "

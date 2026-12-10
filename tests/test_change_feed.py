@@ -397,6 +397,9 @@ class TestMigrationTo20261124:
             ALTER TABLE provider_runs DROP COLUMN external_app_id;
             ALTER TABLE api_keys DROP COLUMN description;
             ALTER TABLE providers DROP COLUMN transport;
+            -- the 20261211 enrollments table is likewise post-20261121 —
+            -- a real old database never carried it; the chain walk re-creates it
+            DROP TABLE IF EXISTS enrollments;
             """
         )
         db.commit()
