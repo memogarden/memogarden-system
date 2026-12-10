@@ -462,7 +462,7 @@ def get_core() -> Core:
 # DATABASE INITIALIZATION
 # ============================================================================
 
-EXPECTED_SCHEMA_VERSION = "20261210"
+EXPECTED_SCHEMA_VERSION = "20261211"
 
 # Ordered schema version history; each consecutive pair maps to
 # migrations/migrate_<from>_to_<to>.sql (applied by _run_migrations).
@@ -488,6 +488,7 @@ SCHEMA_VERSION_CHAIN = [
     "20261201",
     "20261208",
     "20261210",
+    "20261211",
 ]
 
 

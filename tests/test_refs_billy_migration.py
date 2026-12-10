@@ -161,6 +161,8 @@ def _open_migrated_db(tmp_path, filename: str) -> sqlite3.Connection:
         db.execute(f"DROP INDEX IF EXISTS {INDEX_NAME}")
     if previous < "20261210":  # providers.transport born 20261210
         db.execute("ALTER TABLE providers DROP COLUMN transport")
+    if previous < "20261211":  # enrollments born 20261211 (RFC-018)
+        db.execute("DROP TABLE IF EXISTS enrollments")
     db.commit()
 
     _run_migrations(db)
@@ -265,6 +267,8 @@ def test_migration_preserves_existing_rows(tmp_path):
         db.execute(f"DROP INDEX IF EXISTS {INDEX_NAME}")
     if previous < "20261210":  # providers.transport born 20261210
         db.execute("ALTER TABLE providers DROP COLUMN transport")
+    if previous < "20261211":  # enrollments born 20261211 (RFC-018)
+        db.execute("DROP TABLE IF EXISTS enrollments")
     db.commit()
 
     _run_migrations(db)

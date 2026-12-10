@@ -31,7 +31,7 @@ def test_fresh_seed_carries_description(monkeypatch):
     ).fetchone()[0]
     conn.close()
     assert "description" in cols
-    assert version == EXPECTED_SCHEMA_VERSION == "20261210"
+    assert version == EXPECTED_SCHEMA_VERSION == "20261211"
 
 
 def test_migration_converges_existing_db(monkeypatch):
@@ -42,6 +42,8 @@ def test_migration_converges_existing_db(monkeypatch):
     conn.execute("DROP INDEX IF EXISTS idx_entity_refs_billy")
     conn.execute("ALTER TABLE api_keys DROP COLUMN description")
     conn.execute("ALTER TABLE providers DROP COLUMN transport")
+    # and the 20261211 enrollments table (RFC-018) — postdates 20261128
+    conn.execute("DROP TABLE IF EXISTS enrollments")
     conn.commit()
     conn.close()
 

@@ -52,6 +52,9 @@ def test_migration_converges_from_20261129(tmp_path):
     # the 20261210 transport column is likewise post-20261129 — a real
     # 20261129 database never carried it; the chain walk re-adds it
     db.execute("ALTER TABLE providers DROP COLUMN transport")
+    # the 20261211 enrollments table is likewise post-20261129 — a real
+    # 20261129 database never carried it; the chain walk re-creates it
+    db.execute("DROP TABLE IF EXISTS enrollments")
     db.commit()
 
     _run_migrations(db)
