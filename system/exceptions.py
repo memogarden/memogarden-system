@@ -165,3 +165,15 @@ class ConflictError(MemoGardenError):
         self.artifact_uuid = artifact_uuid
         self.expected_hash = expected_hash
         self.actual_hash = actual_hash
+
+
+class ServiceUnavailable(MemoGardenError):
+    """Transient resource contention — retry later (api#109).
+
+    First raise site: the @with_audit decorator's audit-fact write
+    exhausting its bounded retry on `sqlite3.OperationalError:
+    database is locked` after the handler's own writes already
+    succeeded (or, for the start-Action site, before the operation
+    ran). 503 + Retry-After tells idempotent-verb clients to retry.
+    """
+    pass
