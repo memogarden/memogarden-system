@@ -67,3 +67,58 @@ class TestFindByData:
         found = core.entity.find_by_data("Event", {"provider.etag": "e9"})
         assert found is not None
         assert found["data"]["provider"]["etag"] == "e9"
+class TestFindByRef:
+    """Drain-protocol mapping lookups (client-platform spec §7.3): the
+    type-agnostic external-ref lookup over data.refs.<key>."""
+
+    def test_finds_entity_by_ref(self, core):
+        _mk(core, "Entry", {"title": "hello", "refs": {"readly": "u-1"}})
+        found = core.entity.find_by_ref("readly", "u-1")
+        assert found is not None
+        assert found["type"] == "Entry"
+        assert found["data"]["refs"]["readly"] == "u-1"
+
+    def test_type_agnostic(self, core):
+        _mk(core, "Entry", {"refs": {"readly": "u-1"}})
+        _mk(core, "Task", {"refs": {"readly": "u-2"}})
+        found = core.entity.find_by_ref("readly", "u-2")
+        assert found is not None
+        assert found["type"] == "Task"
+
+    def test_no_match_returns_none(self, core):
+        _mk(core, "Entry", {"refs": {"readly": "u-1"}})
+        assert core.entity.find_by_ref("readly", "zzz") is None
+
+    def test_other_ref_key_does_not_collide(self, core):
+        _mk(core, "Entry", {"refs": {"readly": "u-1"}})
+        assert core.entity.find_by_ref("tada", "u-1") is None
+
+    def test_ambiguous_ref_raises(self, core):
+        _mk(core, "Entry", {"refs": {"readly": "dup"}})
+        _mk(core, "Task", {"refs": {"readly": "dup"}})
+        with pytest.raises(ValueError, match="ambiguous external ref"):
+            core.entity.find_by_ref("readly", "dup")
+
+    def test_superseded_excluded_by_default(self, core):
+        old = _mk(core, "Entry", {"refs": {"readly": "s1"}})
+        new = _mk(core, "Task", {"refs": {"readly": "s2"}})
+        core.entity.supersede(old, new)
+        assert core.entity.find_by_ref("readly", "s1") is None
+        found = core.entity.find_by_ref("readly", "s1", include_superseded=True)
+        assert found is not None
+
+    def test_hyphenated_ref_key(self, core):
+        _mk(core, "Entry", {"refs": {"todo-app": "u-1"}})
+        found = core.entity.find_by_ref("todo-app", "u-1")
+        assert found is not None
+        assert found["data"]["refs"]["todo-app"] == "u-1"
+
+    def test_invalid_ref_key_rejected(self, core):
+        for bad in ("Readly", "9app", "a b", "", "x" * 65):
+            with pytest.raises(ValueError, match="invalid ref key"):
+                core.entity.find_by_ref(bad, "u-1")
+
+    def test_invalid_ref_value_rejected(self, core):
+        for bad in ("", None, 123):
+            with pytest.raises(ValueError, match="ref_value"):
+                core.entity.find_by_ref("readly", bad)

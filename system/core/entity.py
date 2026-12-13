@@ -605,3 +605,63 @@ class EntityOperations:
         if entity.get("data"):
             entity["data"] = json.loads(entity["data"])
         return entity
+
+    def find_by_ref(
+        self,
+        ref_key: str,
+        ref_value: str,
+        include_superseded: bool = False,
+    ) -> dict | None:
+        """Find an entity by its external-reference key (``data.refs.<key>``).
+
+        Drain-protocol mapping lookups (client-platform spec §7.3): the
+        drained record's app-local uuid persists as ``data.refs.<app_id>``
+        on the minted entity (the ``refs.<system>`` pattern — Billy's
+        ``idx_entity_refs_billy`` is the in-repo precedent), and this is
+        the type-AGNOSTIC lookup the drain endpoint resolves both
+        create-replay (``duplicate``) and relation-target remapping
+        through — the target's entity type is unknown to the referencing
+        record, so unlike :meth:`find_by_data` no type filter applies.
+
+        Args:
+            ref_key: the refs key (the draining app's id; must match
+                ``^[a-z][a-z0-9_-]{0,63}$`` so the JSON path is safe to
+                embed).
+            ref_value: the external (app-local) uuid to match.
+            include_superseded: participate superseded entities.
+
+        Returns the parsed entity dict, or None when nothing matches.
+        Raises ValueError on ambiguous matches (multiple live entities
+        sharing one external ref is a double-mint contract violation —
+        same loud-failure posture as find_by_data's natural key) and on
+        an invalid ref_key.
+        """
+        import json
+        import re
+
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", ref_key):
+            raise ValueError(f"invalid ref key: {ref_key!r}")
+        if not isinstance(ref_value, str) or not ref_value:
+            raise ValueError("ref_value must be a non-empty string")
+
+        where = ["json_extract(data, ?) = ?"]
+        params: list = [
+            "$.refs.\"%s\"" % ref_key,
+            ref_value,
+        ]
+        if not include_superseded:
+            where.append("superseded_by IS NULL")
+        sql = "SELECT * FROM entity WHERE " + " AND ".join(where)
+        rows = self._conn.execute(sql, params).fetchall()
+        if len(rows) > 1:
+            raise ValueError(
+                f"ambiguous external ref: {len(rows)} entities match "
+                f"refs.{ref_key}={ref_value!r} — double-mint contract "
+                "violation"
+            )
+        if not rows:
+            return None
+        entity = dict(rows[0])
+        if entity.get("data"):
+            entity["data"] = json.loads(entity["data"])
+        return entity
