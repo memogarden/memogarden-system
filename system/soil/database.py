@@ -381,6 +381,176 @@ class Soil:
         )
         return cursor.rowcount > 0
 
+    def _row_to_fact_dict(self, row: sqlite3.Row) -> dict:
+        """Materialize one item row as a parsed dict (find_fact_by_*).
+
+        Mirrors EntityOperations.find_by_ref's parsed-dict return: the raw
+        row with ``data``/``metadata`` JSON-decoded when present. The uuid
+        stays in its stored (soil_-prefixed) form.
+        """
+        fact = dict(row)
+        if fact.get("data"):
+            fact["data"] = json.loads(fact["data"])
+        if fact.get("metadata"):
+            fact["metadata"] = json.loads(fact["metadata"])
+        return fact
+
+    @staticmethod
+    def _fact_source_column(item_type: str | None) -> tuple[str, str] | None:
+        """Map a fact type to the (column, json_path) holding the source
+        key for find_fact_by_source — Event facts carry the importer's
+        ``data.source_id``, Note facts the historical
+        ``metadata.task_source_id`` (schemas/event.yaml, translate.py).
+        Returns None for the type-agnostic lookup (item_type=None), and
+        the caller raises on types with no source column."""
+        if item_type == "Event":
+            return "data", "$.source_id"
+        if item_type == "Note":
+            return "metadata", "$.task_source_id"
+        return None
+
+    def find_fact_by_ref(
+        self,
+        ref_key: str,
+        ref_value: str,
+        include_superseded: bool = False,
+    ) -> dict | None:
+        """Find a fact by its external-reference key
+        (``metadata.refs.<key>``).
+
+        Drain-protocol fact-lane mapping lookup (client-platform spec
+        §7.3, slice 5.1b): the drained record's app-local uuid persists as
+        ``metadata.refs.<app_id>`` on the minted fact (ruling R1 — facts
+        carry their idempotency key in metadata; entities use
+        ``data.refs``), and this is the type-agnostic lookup the drain
+        endpoint resolves create-replay (``duplicate``) and fact relation
+        targets through. Conventions mirror
+        :meth:`system.core.entity.EntityOperations.find_by_ref`.
+
+        Args:
+            ref_key: the refs key (the draining app's id; must match
+                ``^[a-z][a-z0-9_-]{0,63}$`` so the JSON path is safe to
+                embed).
+            ref_value: the external (app-local) uuid to match.
+            include_superseded: participate superseded facts.
+
+        Returns the parsed fact dict, or None when nothing matches.
+        Raises ValueError on ambiguous matches (multiple live facts
+        sharing one external ref is a double-mint contract violation)
+        and on an invalid ref_key or empty ref_value.
+        """
+        import re
+
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", ref_key):
+            raise ValueError(f"invalid ref key: {ref_key!r}")
+        if not isinstance(ref_value, str) or not ref_value:
+            raise ValueError("ref_value must be a non-empty string")
+
+        where = ["json_extract(metadata, ?) = ?"]
+        params: list = [
+            '$.refs."%s"' % ref_key,
+            ref_value,
+        ]
+        if not include_superseded:
+            where.append("superseded_by IS NULL")
+        sql = "SELECT * FROM item WHERE " + " AND ".join(where)
+        rows = self._get_connection().execute(sql, params).fetchall()
+        if len(rows) > 1:
+            raise ValueError(
+                f"ambiguous external ref: {len(rows)} facts match "
+                f"refs.{ref_key}={ref_value!r} — double-mint contract "
+                "violation"
+            )
+        if not rows:
+            return None
+        return self._row_to_fact_dict(rows[0])
+
+    def find_fact_by_source(
+        self,
+        source: str,
+        source_id: str,
+        day: str | None = None,
+        item_type: str | None = None,
+        include_superseded: bool = False,
+    ) -> dict | None:
+        """Find a fact by its importer-lane source key (cross-lane ADOPT).
+
+        Drain-protocol fact-lane adoption (ruling R1 + design decision 5):
+        before minting, the drain endpoint looks up a fact the importer
+        lane already stored for the same snapshot entry —
+        ``metadata.source = <source>`` plus the importer's historical
+        source key: ``data.source_id`` for Event facts,
+        ``metadata.task_source_id`` for Note facts (translate.py:59-139 is
+        the shape of record).
+
+        Args:
+            source: the importing app's id (must match
+                ``^[a-z][a-z0-9_-]{0,63}$``).
+            source_id: the source's own identifier to match.
+            day: optional ``metadata.day`` narrow — recurring tasks yield
+                one Event per (source_id, day), so source_id alone is
+                ambiguous for them; a lookup that is ambiguous even with
+                the day is a contract violation.
+            item_type: optional fact-type narrow (Event/Note). None = the
+                type-agnostic form: matches ``data.source_id`` OR
+                ``metadata.task_source_id``. A type restricts the match to
+                that type's column only; types with no source column
+                (anything but Event/Note) are invalid input.
+            include_superseded: participate superseded facts.
+
+        Returns the parsed fact dict, or None when nothing matches.
+        Raises ValueError on ambiguity (even with the day narrow — never
+        mint-on-ambiguity), and on invalid input (bad source, empty
+        source_id/day, or an item_type with no source column).
+        """
+        import re
+
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", source):
+            raise ValueError(f"invalid source: {source!r}")
+        if not isinstance(source_id, str) or not source_id:
+            raise ValueError("source_id must be a non-empty string")
+        if day is not None and (not isinstance(day, str) or not day):
+            raise ValueError("day must be a non-empty string when provided")
+
+        if item_type is not None:
+            keys = self._fact_source_column(item_type)
+            if keys is None:
+                raise ValueError(
+                    f"invalid item_type: {item_type!r} (no source column; "
+                    "expected 'Event' or 'Note')"
+                )
+            column, path = keys
+            where = ["_type = ?", f"json_extract({column}, ?) = ?"]
+            params: list = [item_type, path, source_id]
+        else:
+            where = [
+                "(json_extract(data, '$.source_id') = ? "
+                "OR json_extract(metadata, '$.task_source_id') = ?)"
+            ]
+            params = [source_id, source_id]
+        where.append("json_extract(metadata, '$.source') = ?")
+        params.append(source)
+        if day is not None:
+            where.append("json_extract(metadata, '$.day') = ?")
+            params.append(day)
+        if not include_superseded:
+            where.append("superseded_by IS NULL")
+        sql = "SELECT * FROM item WHERE " + " AND ".join(where)
+        rows = self._get_connection().execute(sql, params).fetchall()
+        if len(rows) > 1:
+            matched = (
+                f"source={source!r} source_id={source_id!r}"
+                + (f" day={day!r}" if day is not None else "")
+            )
+            raise ValueError(
+                f"ambiguous source ref: {len(rows)} facts match "
+                f"{matched} — adopt requires a unique fact (narrow with "
+                "the day)"
+            )
+        if not rows:
+            return None
+        return self._row_to_fact_dict(rows[0])
+
     # ==========================================================================
     # CHANGE FEED (system#12 search-sync slice)
     # ==========================================================================
