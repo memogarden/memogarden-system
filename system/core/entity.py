@@ -380,6 +380,10 @@ class EntityOperations:
 
         Returns:
             Tuple of (list of entity dicts with parsed JSON, total count)
+
+        Ordering (stable, slice 7): created_at DESC with uuid DESC as the
+        tiebreaker — a total order, so paged walks over the same rows are
+        deterministic and gap-free even when created_at ties.
         """
         import json
         import re
@@ -407,11 +411,20 @@ class EntityOperations:
             params.extend([path, value])
 
         # Build full query
+        # Stable-order contract (agent-surface lane #2, slice 7): created_at
+        # alone is not a total order — entities minted in the same
+        # microsecond tie, and without a tiebreaker their relative order is
+        # unspecified, so paged walks (LIMIT/OFFSET) could repeat or skip
+        # rows across pages. uuid is this table's PRIMARY KEY — unique, so
+        # created_at DESC + uuid DESC is a TOTAL order and every walk of
+        # the same rows yields the same gap-free sequence. Callers (the
+        # api's handle_query, and the api-side delta query which mirrors
+        # this ORDER BY) inherit the determinism.
         where_clause = " AND ".join(where_parts) if where_parts else "1=1"
         query = f"""
             SELECT * FROM entity
             WHERE {where_clause}
-            ORDER BY created_at DESC
+            ORDER BY created_at DESC, uuid DESC
             LIMIT ? OFFSET ?
         """
 
