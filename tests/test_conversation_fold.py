@@ -249,6 +249,115 @@ class TestFoldAuthorTypes:
         assert result.summary["author"] == "system"
 
 
+class TestFoldHashChain:
+    """W2 delta-integrity (spec B §2): fold must not bypass the hash chain."""
+
+    def _row(self, db_core, log_uuid):
+        return db_core.entity.get_by_id(log_uuid)
+
+    def test_fold_refreshes_hash_chain(self, db_core, entity_ops):
+        """Fold refreshes hash/previous_hash linkage and bumps version."""
+        log_uuid = entity_ops.create(
+            entity_type="ConversationLog",
+            data={"parent_uuid": None, "items": []}
+        )
+
+        before = self._row(db_core, log_uuid)
+
+        db_core.conversation.fold(
+            log_uuid=log_uuid,
+            summary_content="Chain summary",
+            author="operator",
+        )
+
+        after = self._row(db_core, log_uuid)
+
+        # hash refreshed (a bare UPDATE used to leave it stale)
+        assert after["hash"] != before["hash"]
+        # previous_hash links to the pre-fold hash (chain stays intact)
+        assert after["previous_hash"] == before["hash"]
+        # version bumped
+        assert after["version"] == before["version"] + 1
+
+    def test_fold_sets_summary_and_collapsed(self, db_core, entity_ops):
+        """Fold still writes summary + collapsed into entity.data."""
+        log_uuid = entity_ops.create(
+            entity_type="ConversationLog",
+            data={"parent_uuid": None, "items": ["m1"]}
+        )
+
+        db_core.conversation.fold(
+            log_uuid=log_uuid,
+            summary_content="S",
+            author="agent",
+        )
+
+        row = self._row(db_core, log_uuid)
+        assert row["data"]["collapsed"] is True
+        assert row["data"]["summary"]["content"] == "S"
+        assert row["data"]["summary"]["author"] == "agent"
+
+    def test_fold_result_shape_unchanged(self, db_core, entity_ops):
+        """FoldResult contract (log_uuid/summary/collapsed) is unchanged."""
+        log_uuid = entity_ops.create(
+            entity_type="ConversationLog",
+            data={"parent_uuid": None, "items": []}
+        )
+
+        result = db_core.conversation.fold(
+            log_uuid=log_uuid,
+            summary_content="Result",
+            author="operator",
+        )
+
+        assert result.log_uuid == uid.add_core_prefix(log_uuid)
+        assert result.collapsed is True
+        assert result.summary["content"] == "Result"
+        assert set(result.summary.keys()) == {"timestamp", "author", "content"}
+
+    def test_resource_not_found_leaves_row_untouched(self, db_core, entity_ops):
+        """ResourceNotFound path writes nothing (no hash/version churn)."""
+        from system.exceptions import ResourceNotFound
+
+        log_uuid = entity_ops.create(
+            entity_type="ConversationLog",
+            data={"parent_uuid": None, "items": []}
+        )
+        before = self._row(db_core, log_uuid)
+
+        with pytest.raises(ResourceNotFound):
+            db_core.conversation.fold(
+                log_uuid="core_nonexistent",
+                summary_content="S",
+                author="operator",
+            )
+
+        after = self._row(db_core, log_uuid)
+        assert after["hash"] == before["hash"]
+        assert after["version"] == before["version"]
+        assert after["data"] == before["data"]
+
+    def test_empty_summary_leaves_row_untouched(self, db_core, entity_ops):
+        """Empty-summary ValueError path writes nothing."""
+        log_uuid = entity_ops.create(
+            entity_type="ConversationLog",
+            data={"parent_uuid": None, "items": []}
+        )
+        before = self._row(db_core, log_uuid)
+
+        with pytest.raises(ValueError, match="Summary content cannot be empty"):
+            db_core.conversation.fold(
+                log_uuid=log_uuid,
+                summary_content="",
+                author="operator",
+            )
+
+        after = self._row(db_core, log_uuid)
+        assert after["hash"] == before["hash"]
+        assert after["version"] == before["version"]
+        assert after["data"] == before["data"]
+
+
 class TestFoldPersistence:
     """Test that fold changes persist across Core instances."""
 
