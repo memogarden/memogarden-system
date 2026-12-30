@@ -120,17 +120,13 @@ class ConversationOperations:
         data["summary"] = summary
         data["collapsed"] = True
 
-        # Serialize updated data
-        updated_data_json = json.dumps(data)
-
-        # Update the entity
-        now = isodatetime.now()
-        self._conn.execute(
-            """UPDATE entity
-               SET data = ?, updated_at = ?
-               WHERE uuid = ?""",
-            (updated_data_json, now, log_uuid)
-        )
+        # W2 delta-integrity (spec B): route the write through update_data
+        # so the hash chain refreshes (data + updated_at + hash/
+        # previous_hash/version via update_hash). The previous bare UPDATE
+        # left a stale hash in the entity chain (G3-class live defect);
+        # the EntityDelta fact itself is emitted by the API handler
+        # (handle_fold), which has the Soil handle and the pre/post hashes.
+        self._core.entity.update_data(log_uuid, data)
 
         return FoldResult(
             log_uuid=uid.add_core_prefix(log_uuid),
